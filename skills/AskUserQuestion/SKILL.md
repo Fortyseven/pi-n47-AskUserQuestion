@@ -1,5 +1,5 @@
 ---
-name: ask-user-decision-gate
+name: AskUserQuestion
 description: "You MUST use this before high-stakes architectural decisions, irreversible changes, or when requirements are ambiguous. Runs a decision handshake with the AskUserQuestion tool: summarize context, present structured options, collect explicit user choice, then proceed."
 metadata:
   short-description: Decision gate for ambiguity and high-stakes choices
