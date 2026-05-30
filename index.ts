@@ -1821,6 +1821,16 @@ async function executeSeries(
                questions, numQuestions, tui, theme, keybindings, done,
             );
          },
+         {
+            overlay: true,
+            overlayOptions: {
+               anchor: "center" as const,
+               width: ASK_OVERLAY_WIDTH,
+               minWidth: ASK_OVERLAY_MIN_WIDTH,
+               maxHeight: "85%",
+               margin: 1,
+            },
+         },
       );
 
       if (result === null) {
