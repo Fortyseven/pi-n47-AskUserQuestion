@@ -118,6 +118,31 @@ interface AskToolDetails {
    cancelled: boolean;
 }
 
+// ── Series mode types ────────────────────────────────────────────────────────
+
+interface SeriesQuestion {
+   question: string;
+   context?: string;
+   options?: AskOptionInput[];
+   allowMultiple?: boolean;
+   allowFreeform?: boolean;
+   allowComment?: boolean;
+   allowSkip?: boolean;
+}
+
+interface SeriesAnswer {
+   question: string;
+   context?: string;
+   options: QuestionOption[];
+   response: AskResponse | null;
+   cancelled: boolean;
+}
+
+interface SeriesResult {
+   answers: AskResponse[];
+   questions: SeriesQuestion[];
+}
+
 type AskUIResult = AskResponse;
 
 function normalizeOptions(options: AskOptionInput[]): QuestionOption[] {
@@ -993,6 +1018,7 @@ class AskComponent extends Container {
    private keybindings: KeybindingsManager;
    private shortcuts: ResolvedAskShortcuts;
    private onDone: (result: AskUIResult | null) => void;
+   private progress?: string;
 
    private mode: AskMode = "select";
    private pendingSelections: string[] = [];
@@ -1036,6 +1062,7 @@ class AskComponent extends Container {
       keybindings: KeybindingsManager,
       shortcuts: ResolvedAskShortcuts,
       onDone: (result: AskUIResult | null) => void,
+      progress?: string,
    ) {
       super();
 
@@ -1051,6 +1078,7 @@ class AskComponent extends Container {
       this.keybindings = keybindings;
       this.shortcuts = shortcuts;
       this.onDone = onDone;
+      this.progress = progress;
 
       // Layout skeleton
       this.addChild(new BoxBorderTop(
@@ -1149,7 +1177,8 @@ class AskComponent extends Container {
    private updateStaticText(): void {
       const theme = this.theme;
       const title = this.mode === "comment" ? "Optional comment" : "Question";
-      this.titleText.setText(theme.fg("accent", theme.bold(title)));
+      const progressLabel = this.progress ? ` (${this.progress})` : "";
+      this.titleText.setText(theme.fg("accent", theme.bold(title + progressLabel)));
       this.questionText.setText(theme.fg("text", theme.bold(this.question)));
       if (this.contextComponent && this.context) {
          if (this.contextComponent instanceof Markdown) {
@@ -1473,6 +1502,150 @@ async function askViaDialogs(
    return createSelectionResponse([selected], comment);
 }
 
+// ── Series mode ──────────────────────────────────────────────────────────────
+
+async function executeSeries(
+   rawQuestions: SeriesQuestion[],
+   signal: AbortSignal | undefined,
+   onUpdate: ((update: unknown) => void) | undefined,
+   ctx: { hasUI?: boolean; ui?: { custom: (factory: (tui: TUI, theme: Theme, kb: KeybindingsManager, done: (result: AskUIResult | null) => void) => Component) => Promise<AskUIResult | null>; input: (prompt: string, placeholder: string, opts?: { timeout?: number }) => Promise<string | null>; notify?: (msg: string, type?: string) => void; onTerminalInput?: (fn: (data: unknown) => { consume?: boolean } | void) => (() => void) | undefined; hasTerminal: boolean; select: (prompt: string, options: string[], opts?: { pageSize?: number; timeout?: number }) => Promise<string | null> };
+):
+   Promise<{
+      content: { type: string; text: string }[];
+      details: { questions: SeriesQuestion[]; answers: (AskResponse | null)[]; cancelled: boolean; currentQuestion?: number };
+   }> {
+   // Validate series length
+   if (rawQuestions.length === 0) {
+      return {
+         content: [{ type: "text", text: "No questions provided." }],
+         details: { questions: [], answers: [], cancelled: true },
+      };
+   }
+
+   const questions: SeriesQuestion[] = rawQuestions.slice(0, 4);
+   const numQuestions = questions.length;
+   const answers: (AskResponse | null)[] = new Array(numQuestions).fill(null);
+   let currentIndex = 0;
+
+   // ── Headless / RPC fallback ────────────────────────────────────────────
+   if (!ctx.hasUI || !ctx.ui) {
+      for (let i = 0; i < numQuestions; i++) {
+         const q = questions[i];
+         const normCtx = q.context?.trim() || undefined;
+         const normOpts = normalizeOptions(q.options || []);
+
+         if (normOpts.length === 0) {
+            const prompt = normCtx ? `${q.question}\n\nContext:\n${normCtx}` : q.question;
+            const answer = await ctx.ui!.input(prompt, "Type your answer...");
+            answers[i] = createFreeformResponse(answer);
+         } else {
+            answers[i] = await askViaDialogs(
+               ctx.ui!, q.question, normCtx, normOpts,
+               q.allowMultiple || false, q.allowFreeform !== false, q.allowComment || false, undefined,
+            );
+         }
+
+         if (answers[i] === null) {
+            return {
+               content: [{ type: "text", text: "Series cancelled — all answers discarded." }],
+               details: { questions, answers, cancelled: true, currentQuestion: i },
+            };
+         }
+      }
+
+      return {
+         content: [{ type: "text", text: `Series complete: ${numQuestions} question(s) answered.` }],
+         details: { questions, answers, cancelled: false },
+      };
+   }
+
+   // ── TUI: series component ─────────────────────────────────────────────
+   const envMode = process.env.PI_ASK_USER_DISPLAY_MODE;
+   const displayMode: AskDisplayMode = (envMode === "overlay" || envMode === "inline") ? envMode : "overlay";
+   const shortcuts: ResolvedAskShortcuts = {
+      overlayToggle: resolveShortcut(undefined, process.env.PI_ASK_USER_OVERLAY_TOGGLE_KEY, DEFAULT_OVERLAY_TOGGLE_KEY),
+      commentToggle: resolveShortcut(undefined, process.env.PI_ASK_USER_COMMENT_TOGGLE_KEY, DEFAULT_COMMENT_TOGGLE_KEY),
+   };
+
+   // Shared state across renders
+   let currentIdx = 0;
+   const collectedAnswers: AskResponse[] = [];
+   let seriesCancelled = false;
+
+   const customFactory = (tui: TUI, theme: Theme, keybindings: KeybindingsManager, done: (result: AskUIResult | null) => void) => {
+      if (signal) {
+         signal.addEventListener("abort", () => { seriesCancelled = true; done(null); }, { once: true });
+      }
+
+      const renderQuestion = (idx: number) => {
+         const q = questions[idx];
+         const normCtx = q.context?.trim() || undefined;
+         const normOpts = normalizeOptions(q.options || []);
+         const progress = `${idx + 1} / ${numQuestions}`;
+
+         const comp = new AskComponent(
+            q.question, normCtx, normOpts,
+            q.allowMultiple || false, q.allowFreeform !== false, q.allowComment || false,
+            displayMode, tui, theme, keybindings, shortcuts,
+            (result) => {
+               if (result === null || seriesCancelled) {
+                  done(null);
+                  return;
+               }
+
+               collectedAnswers[idx] = result;
+               answers[idx] = result;
+
+               if (idx < numQuestions - 1) {
+                  // Navigate to next question — replace component
+                  currentIdx = idx + 1;
+                  renderQuestion(currentIdx);
+               } else {
+                  // All done
+                  done(result);
+               }
+            },
+            progress,
+         );
+
+         // Attach to the container (we create one here and reuse it)
+         if (!("_seriesContainer" in tui)) {
+            (tui as unknown as Record<string, Component>)._seriesContainer = new Container([], 0, 0);
+         }
+         const container = (tui as unknown as Record<string, Component>)._seriesContainer as Container;
+         container.children = [comp];
+         tui.render();
+      };
+
+      renderQuestion(0);
+
+      // Return a placeholder — the real UI is managed via _seriesContainer
+      return new Container([], 0, 0);
+   };
+
+   try {
+      const result = await ctx.ui.custom<AskUIResult | null>(customFactory);
+
+      if (result === null) {
+         return {
+            content: [{ type: "text", text: "Series cancelled — all answers discarded." }],
+            details: { questions, answers, cancelled: true, currentQuestion: currentIdx },
+         };
+      }
+
+      return {
+         content: [{ type: "text", text: `Series complete: ${numQuestions} question(s) answered.` }],
+         details: { questions, answers, cancelled: false },
+      };
+   } catch (error) {
+      const message = error instanceof Error ? `${error.message}\n${error.stack ?? ""}` : String(error);
+      return {
+         content: [{ type: "text", text: `Series failed: ${message}` }],
+         details: { questions, answers, cancelled: true, currentQuestion: currentIdx },
+      };
+   }
+}
+
 export default function(pi: ExtensionAPI) {
    pi.registerTool({
       name: "AskUserQuestion",
@@ -1537,6 +1710,47 @@ export default function(pi: ExtensionAPI) {
          timeout: Type.Optional(
             Type.Number({ description: "Auto-dismiss after N milliseconds. Returns null (cancelled) when expired." }),
          ),
+         questions: Type.Optional(
+            Type.Array(
+               Type.Object({
+                  question: Type.String({ description: "The question to ask the user" }),
+                  context: Type.Optional(
+                     Type.String({ description: "Relevant context for this question" }),
+                  ),
+                  options: Type.Optional(
+                     Type.Array(
+                        Type.Union([
+                           Type.String({ description: "Short title for this option" }),
+                           Type.Object({
+                              title: Type.String({ description: "Short title for this option" }),
+                              description: Type.Optional(
+                                 Type.String({ description: "Longer description explaining this option" }),
+                              ),
+                           }),
+                        ]),
+                        { description: "List of options for this question" },
+                     ),
+                  ),
+                  allowMultiple: Type.Optional(
+                     Type.Boolean({ description: "Allow selecting multiple options. Default: false" }),
+                  ),
+                  allowFreeform: Type.Optional(
+                     Type.Boolean({ description: "Add a freeform text option. Default: true" }),
+                  ),
+                  allowComment: Type.Optional(
+                     Type.Boolean({ description: "Collect an optional comment after selecting. Default: false" }),
+                  ),
+                  allowSkip: Type.Optional(
+                     Type.Boolean({ description: "Allow skipping this question. Default: false" }),
+                  ),
+               }),
+               {
+                  description: "Array of questions to ask sequentially (max 4). When provided, asks questions one at a time with navigation.",
+                  minItems: 1,
+                  maxItems: 4,
+               },
+            ),
+         ),
       }),
 
       async execute(_toolCallId, params, signal, onUpdate, ctx) {
@@ -1577,6 +1791,17 @@ export default function(pi: ExtensionAPI) {
          };
          const options = normalizeOptions(rawOptions);
          const normalizedContext = context?.trim() || undefined;
+
+         // ── Series mode ──────────────────────────────────────────────────────────
+         const rawQuestions = (params as any).questions;
+         if (Array.isArray(rawQuestions) && rawQuestions.length > 0) {
+            return await executeSeries(
+               rawQuestions,
+               signal,
+               onUpdate,
+               ctx,
+            );
+         }
 
          if (!ctx.hasUI || !ctx.ui) {
             const optionText = options.length > 0 ? `\n\nOptions:\n${formatOptionsForMessage(options)}` : "";
@@ -1723,6 +1948,23 @@ export default function(pi: ExtensionAPI) {
       },
 
       renderCall(args, theme) {
+         const rawQuestions = (args.questions as SeriesQuestion[] | undefined);
+         if (rawQuestions && rawQuestions.length > 0) {
+            // Series mode
+            const count = rawQuestions.length;
+            let text = theme.fg("toolTitle", theme.bold("AskUserQuestion "));
+            text += theme.fg("muted", `[${count} questions] `);
+            for (let i = 0; i < Math.min(count, 3); i++) {
+               const q = rawQuestions[i];
+               const preview = q.question.length > 60 ? q.question.slice(0, 57) + "..." : q.question;
+               text += `\n  ${i + 1}. ${theme.fg("dim", preview)}`;
+            }
+            if (count > 3) {
+               text += `\n  ${theme.fg("dim", `  +${count - 3} more...`)} `;
+            }
+            return new Text(text, 0, 0);
+         }
+
          const question = (args.question as string) || "";
          const rawOptions = Array.isArray(args.options) ? args.options : [];
          let text = theme.fg("toolTitle", theme.bold("AskUserQuestion "));
@@ -1743,10 +1985,31 @@ export default function(pi: ExtensionAPI) {
       },
 
       renderResult(result, options, theme) {
-         const details = result.details as (AskToolDetails & { error?: string }) | undefined;
+         const details = result.details as (AskToolDetails & { error?: string; questions?: SeriesQuestion[]; answers?: (AskResponse | null)[] }) | undefined;
 
          if (details?.error) {
             return new Text(theme.fg("error", `✗ ${details.error}`), 0, 0);
+         }
+
+         // ── Series mode ─────────────────────────────────────────────────────
+         if (details?.questions && details.answers) {
+            const numQ = details.questions.length;
+            const answered = details.answers.filter((a) => a !== null).length;
+            const cancelled = details.cancelled;
+
+            if (cancelled) {
+               return new Text(theme.fg("warning", `Series cancelled (${answered}/${numQ} answered)`), 0, 0);
+            }
+
+            let text = theme.fg("success", `✓ Series complete (${answered}/${numQ})\n`);
+            for (let i = 0; i < numQ; i++) {
+               const q = details.questions[i];
+               const a = details.answers[i];
+               const marker = a ? theme.fg("success", "●") : theme.fg("dim", "○");
+               const answerText = a ? formatResponseSummary(a) : "(skipped)";
+               text += `\n${marker} ${theme.fg("dim", q.question)} → ${theme.fg("accent", answerText)}`;
+            }
+            return new Text(text, 0, 0);
          }
 
          if (options.isPartial) {
