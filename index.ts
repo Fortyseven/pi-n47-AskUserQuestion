@@ -1522,7 +1522,7 @@ interface SeriesCtx {
 
 // ── SeriesComponent ──────────────────────────────────────────────────────────
 
-class SeriesComponent extends Container {
+class SeriesComponent extends Text {
    private questions: SeriesQuestion[];
    private numQuestions: number;
    private theme: Theme;
@@ -1541,31 +1541,26 @@ class SeriesComponent extends Container {
       keybindings: KeybindingsManager,
       onDone: (result: AskUIResult | null) => void,
    ) {
-      super();
+      super("", 0, 0);
       this.questions = questions;
       this.numQuestions = numQuestions;
       this.theme = theme;
       this.keybindings = keybindings;
       this.onDone = onDone;
       this.answers = new Array(numQuestions).fill(null);
-
-      this.invalidate();
    }
 
    handleInput(data: string): void {
-      // Escape — cancel entire series
       if (this.keybindings.matches(data, "tui.select.cancel")) {
          this.onDone(null);
          return;
       }
 
-      // Enter — confirm current selection
       if (this.keybindings.matches(data, "tui.select.confirm")) {
          this.handleConfirm();
          return;
       }
 
-      // Up / Ctrl+k — previous option
       if (matchesSelectUp(data, this.keybindings)) {
          const opts = normalizeOptions(this.questions[this.currentIdx].options || []);
          this.selectedIndex = this.selectedIndex === 0 ? opts.length - 1 : this.selectedIndex - 1;
@@ -1573,7 +1568,6 @@ class SeriesComponent extends Container {
          return;
       }
 
-      // Down / Ctrl+j — next option
       if (matchesSelectDown(data, this.keybindings)) {
          const opts = normalizeOptions(this.questions[this.currentIdx].options || []);
          this.selectedIndex = this.selectedIndex === opts.length - 1 ? 0 : this.selectedIndex + 1;
@@ -1581,7 +1575,6 @@ class SeriesComponent extends Container {
          return;
       }
 
-      // Left — previous question
       if (data === Key.Left || matchesKey(data, "Left")) {
          if (this.currentIdx > 0) {
             this.currentIdx--;
@@ -1591,7 +1584,6 @@ class SeriesComponent extends Container {
          return;
       }
 
-      // Right — next question
       if (data === Key.Right || matchesKey(data, "Right")) {
          if (this.currentIdx < this.numQuestions - 1) {
             this.currentIdx++;
@@ -1622,27 +1614,21 @@ class SeriesComponent extends Container {
       }
    }
 
-   render(): void {
+   render(_width?: number): string[] {
       const theme = this.theme;
       const q = this.questions[this.currentIdx];
       const opts = normalizeOptions(q.options || []);
       const progress = `${this.currentIdx + 1} / ${this.numQuestions}`;
 
       const lines: string[] = [];
-
-      // Title with progress
       lines.push(theme.fg("toolTitle", theme.bold(`AskUserQuestion ${progress}`)));
-
-      // Question
       lines.push(theme.fg("text", theme.bold(q.question)));
 
-      // Context
       if (q.context) {
          lines.push("");
          lines.push(theme.fg("dim", `Context: ${q.context}`));
       }
 
-      // Options
       if (opts.length > 0) {
          for (let i = 0; i < opts.length; i++) {
             const marker = i === this.selectedIndex ? theme.fg("success", "●") : theme.fg("dim", "○");
@@ -1652,10 +1638,9 @@ class SeriesComponent extends Container {
          }
       } else {
          lines.push("");
-         lines.push(theme.fg("muted", "(freeform — press Enter to confirm)");
+         lines.push(theme.fg("muted", "(freeform — press Enter to confirm)"));
       }
 
-      // Navigation hints
       lines.push("");
       const hints: string[] = [];
       if (this.currentIdx > 0) hints.push("← prev");
@@ -1664,9 +1649,8 @@ class SeriesComponent extends Container {
       hints.push("Esc = cancel");
       lines.push(theme.fg("dim", hints.join("  |  ")));
 
-      // Rebuild
-      this.children = [];
-      this.addChild(new Text(lines.join("\n"), 0, 0));
+      this.setText(lines.join("\n"));
+      return lines;
    }
 }
 
