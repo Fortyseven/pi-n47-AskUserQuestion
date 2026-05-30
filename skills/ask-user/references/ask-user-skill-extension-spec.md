@@ -2,13 +2,13 @@
 
 ## Purpose
 
-This document defines a minimal decision-gating protocol for using the `ask-user` skill with the `ask_user` tool.
+This document defines a minimal decision-gating protocol for using the `ask-user` skill with the `AskUserQuestion` tool.
 
 Goal: require explicit user decisions at high-impact or ambiguous boundaries before implementation continues.
 
 ---
 
-## 1) Trigger Matrix (When to Call `ask_user`)
+## 1) Trigger Matrix (When to Call `AskUserQuestion`)
 
 | Scenario | Must Ask? | Why |
 |---|---:|---|
@@ -34,13 +34,13 @@ Use this protocol whenever the trigger matrix says to ask.
 3. **Summarize context**
    - prepare concise trade-off context (3–7 bullets or short paragraph)
 4. **Ask one focused question**
-   - call `ask_user` for one decision at a time
+   - call `AskUserQuestion` for one decision at a time
 5. **Commit and proceed**
    - restate chosen option and implement accordingly
 
 ### Retry/cancel policy
 
-- Max **2** `ask_user` attempts for the same decision boundary.
+- Max **2** `AskUserQuestion` attempts for the same decision boundary.
 - Attempt 1: normal structured question.
 - Attempt 2: narrower question with recommendation and explicit options.
 - After attempt 2:
@@ -68,7 +68,7 @@ Use this protocol whenever the trigger matrix says to ask.
 
 ### Display mode (optional)
 
-The `ask_user` tool accepts an optional `displayMode` parameter:
+The `AskUserQuestion` tool accepts an optional `displayMode` parameter:
 
 - `"overlay"` *(default)*: centered modal; covers the conversation underneath.
 - `"inline"`: rendered in the conversation flow; preceding messages stay visible.

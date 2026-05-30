@@ -1,6 +1,6 @@
 ---
 name: ask-user
-description: "You MUST use this before high-stakes architectural decisions, irreversible changes, or when requirements are ambiguous. Runs a decision handshake with the ask_user tool: summarize context, present structured options, collect explicit user choice, then proceed."
+description: "You MUST use this before high-stakes architectural decisions, irreversible changes, or when requirements are ambiguous. Runs a decision handshake with the AskUserQuestion tool: summarize context, present structured options, collect explicit user choice, then proceed."
 metadata:
   short-description: Decision gate for ambiguity and high-stakes choices
 ---
@@ -13,7 +13,7 @@ This skill is about **decision control**, not general chit-chat.
 
 ## Non-negotiable rule
 
-Invoke `ask_user` before proceeding when **any** of the following is true:
+Invoke `AskUserQuestion` before proceeding when **any** of the following is true:
 
 1. The next step changes architecture, schema, API contracts, deployment strategy, or security posture.
 2. The work is costly to undo (large refactor, migration, destructive edit, production-facing behavior change).
@@ -48,7 +48,7 @@ Prepare a short neutral summary (3-7 bullets or short paragraph) covering:
 - recommendation (if any)
 
 ### 4) Ask one focused question
-Call `ask_user` with one decision at a time:
+Call `AskUserQuestion` with one decision at a time:
 - `question`: concrete decision prompt
 - `context`: synthesized summary
 - `options`: 2-5 clear choices when possible
@@ -69,8 +69,8 @@ Avoid repetitive confirmation loops.
 
 Apply a strict question budget per decision boundary:
 
-- **Max 1** `ask_user` call per decision boundary in normal cases.
-- **Max 2** `ask_user` calls for the same boundary when first response is unclear/cancelled.
+- **Max 1** `AskUserQuestion` call per decision boundary in normal cases.
+- **Max 2** `AskUserQuestion` calls for the same boundary when first response is unclear/cancelled.
 - Never ask the same trade-off again without new evidence.
 
 Escalation ladder:
@@ -86,7 +86,7 @@ After attempt 2:
 - If boundary is `high_stakes` or `both`: **stop and mark blocked**. Do not keep asking.
 - If boundary is `ambiguous` only and user says “your call” or equivalent: proceed with the most reversible default and state assumptions explicitly.
 
-## `ask_user` payload quality standard
+## `AskUserQuestion` payload quality standard
 
 ### Question quality
 Use:
@@ -142,7 +142,7 @@ Good options include a short description when trade-offs are non-obvious.
 
 ## Anti-patterns
 
-- Asking `ask_user` without first gathering context
+- Asking `AskUserQuestion` without first gathering context
 - Using it for trivial formatting choices
 - Forcing options when freeform is clearly better
 - Asking the same question repeatedly without new information
@@ -151,7 +151,7 @@ Good options include a short description when trade-offs are non-obvious.
 ## If user cancels or answer is unclear
 
 Pause execution and explain what is blocked.
-Use at most one narrower follow-up `ask_user` question (attempt 2).
+Use at most one narrower follow-up `AskUserQuestion` question (attempt 2).
 After that, do not continue asking in a loop:
 - for high-stakes decisions: remain blocked until explicit decision
 - for ambiguity-only decisions: proceed only if user delegated the choice ("your call")
