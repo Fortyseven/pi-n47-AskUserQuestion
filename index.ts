@@ -1055,7 +1055,7 @@ class AskComponent extends Container {
       // Layout skeleton
       this.addChild(new BoxBorderTop(
          (s: string) => theme.fg("accent", s),
-         "ask_user",
+         "AskUserQuestion",
          (s: string) => theme.fg("dim", theme.bold(s)),
       ));
       this.addChild(new Spacer(1));
@@ -1124,7 +1124,7 @@ class AskComponent extends Container {
       return rawLines.map((line, index) => {
          if (index === 0 || index === rawLines.length - 1) {
             // Box top/bottom borders already rendered at innerWidth — re-render at full width
-            if (index === 0) return new BoxBorderTop(borderColor, "ask_user", titleColor).render(width)[0];
+            if (index === 0) return new BoxBorderTop(borderColor, "AskUserQuestion", titleColor).render(width)[0];
             return new BoxBorderBottom(borderColor, `v${ASK_USER_VERSION}`, (s: string) => this.theme.fg("dim", s)).render(width)[0];
          }
          const padded = truncateToWidth(line, innerWidth, "", true);
@@ -1475,17 +1475,17 @@ async function askViaDialogs(
 
 export default function(pi: ExtensionAPI) {
    pi.registerTool({
-      name: "ask_user",
+      name: "AskUserQuestion",
       label: "Ask User",
       description:
          "Ask the user a question with optional multiple-choice answers. Use this to gather information interactively. Ask exactly one focused question per call. Before calling, gather context with tools (read/web/ref) and pass a short summary via the context field.",
       promptSnippet:
          "Ask the user one focused question with optional multiple-choice answers to gather information interactively",
       promptGuidelines: [
-         "Before calling ask_user, gather context with tools (read/web/ref) and pass a short summary via the context field.",
-         "Use ask_user when the user's intent is ambiguous, when a decision requires explicit user input, or when multiple valid options exist.",
-         "Ask exactly one focused question per ask_user call.",
-         "Do not combine multiple numbered, multipart, or unrelated questions into one ask_user prompt.",
+         "Before calling AskUserQuestion, gather context with tools (read/web/ref) and pass a short summary via the context field.",
+         "Use AskUserQuestion when the user's intent is ambiguous, when a decision requires explicit user input, or when multiple valid options exist.",
+         "Ask exactly one focused question per AskUserQuestion call.",
+         "Do not combine multiple numbered, multipart, or unrelated questions into one AskUserQuestion prompt.",
       ],
       parameters: Type.Object({
          question: Type.String({ description: "The question to ask the user" }),
@@ -1666,7 +1666,7 @@ export default function(pi: ExtensionAPI) {
                   overlayHandle.setHidden(nextHidden);
                   if (nextHidden && !hasAnnouncedHide) {
                      hasAnnouncedHide = true;
-                     ctx.ui.notify?.(`ask_user hidden — press ${overlayToggle.spec} to reopen`, "info");
+                     ctx.ui.notify?.(`AskUserQuestion hidden — press ${overlayToggle.spec} to reopen`, "info");
                   }
                   return { consume: true };
                });
@@ -1725,7 +1725,7 @@ export default function(pi: ExtensionAPI) {
       renderCall(args, theme) {
          const question = (args.question as string) || "";
          const rawOptions = Array.isArray(args.options) ? args.options : [];
-         let text = theme.fg("toolTitle", theme.bold("ask_user "));
+         let text = theme.fg("toolTitle", theme.bold("AskUserQuestion "));
          text += theme.fg("muted", question);
          if (rawOptions.length > 0) {
             const labels = rawOptions.map((o: unknown) =>
