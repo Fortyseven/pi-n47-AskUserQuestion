@@ -1,12 +1,8 @@
-# pi-ask-user
+# pi-n47-AskUserQuestion
 
-A Pi package that adds an interactive `ask_user` tool for collecting user decisions during an agent run.
+> **Fork** of [pi-ask-user](https://github.com/edlsh/pi-ask-user) by [Enzo Lucchesi](https://github.com/edlsh). Maintained locally to avoid supply-chain risk.
 
-## Demo
-
-![ask_user demo](./media/ask-user-demo.gif)
-
-High-quality video: [ask-user-demo.mp4](./media/ask-user-demo.mp4)
+A Pi package that adds an interactive `AskUserQuestion` tool for collecting user decisions during an agent run.
 
 ## Features
 
@@ -43,17 +39,11 @@ The skill follows a "decision handshake" flow:
 
 See: `skills/ask-user/references/ask-user-skill-extension-spec.md`.
 
-## Install
-
-```bash
-pi install npm:pi-ask-user
-```
-
 ## Tool name
 
 The registered tool name is:
 
-- `ask_user`
+- `AskUserQuestion`
 
 ## Parameters
 
@@ -121,7 +111,7 @@ Pass `"off"`, `"none"`, or `"disabled"` (at any level) to disable the shortcut e
 
 ## Controls
 
-While an `ask_user` prompt is open:
+While an `AskUserQuestion` prompt is open:
 
 | Key | Action |
 |-----|--------|
