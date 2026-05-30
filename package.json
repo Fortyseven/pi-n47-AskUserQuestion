@@ -12,19 +12,8 @@
     "ask_user",
     "interactive"
   ],
-  "author": "Enzo Lucchesi <enzo@edl.sh>",
-  "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/edlsh/pi-ask-user.git"
-  },
-  "bugs": {
-    "url": "https://github.com/edlsh/pi-ask-user/issues"
-  },
-  "homepage": "https://github.com/edlsh/pi-ask-user#readme",
-  "publishConfig": {
-    "access": "public"
-  },
+  "author": "forked from Enzo Lucchesi <enzo@edl.sh>",
+  "license": "MIT"
   "pi": {
     "extensions": [
       "./index.ts"
