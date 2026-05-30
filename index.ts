@@ -1504,16 +1504,27 @@ async function askViaDialogs(
 
 // ── Series mode ──────────────────────────────────────────────────────────────
 
+interface SeriesCtx {
+   hasUI?: boolean;
+   ui?: {
+      custom: (factory: (tui: TUI, theme: Theme, kb: KeybindingsManager, done: (result: AskUIResult | null) => void) => Component) => Promise<AskUIResult | null>;
+      input: (prompt: string, placeholder: string, opts?: { timeout?: number }) => Promise<string | null>;
+      notify?: (msg: string, type?: string) => void;
+      onTerminalInput?: (fn: (data: unknown) => { consume?: boolean } | void) => (() => void) | undefined;
+      hasTerminal: boolean;
+      select: (prompt: string, options: string[], opts?: { pageSize?: number; timeout?: number }) => Promise<string | null>;
+   };
+}
+
 async function executeSeries(
    rawQuestions: SeriesQuestion[],
    signal: AbortSignal | undefined,
    onUpdate: ((update: unknown) => void) | undefined,
-   ctx: { hasUI?: boolean; ui?: { custom: (factory: (tui: TUI, theme: Theme, kb: KeybindingsManager, done: (result: AskUIResult | null) => void) => Component) => Promise<AskUIResult | null>; input: (prompt: string, placeholder: string, opts?: { timeout?: number }) => Promise<string | null>; notify?: (msg: string, type?: string) => void; onTerminalInput?: (fn: (data: unknown) => { consume?: boolean } | void) => (() => void) | undefined; hasTerminal: boolean; select: (prompt: string, options: string[], opts?: { pageSize?: number; timeout?: number }) => Promise<string | null> };
-):
-   Promise<{
-      content: { type: string; text: string }[];
-      details: { questions: SeriesQuestion[]; answers: (AskResponse | null)[]; cancelled: boolean; currentQuestion?: number };
-   }> {
+   ctx: SeriesCtx,
+): Promise<{
+   content: { type: string; text: string }[];
+   details: { questions: SeriesQuestion[]; answers: (AskResponse | null)[]; cancelled: boolean; currentQuestion?: number };
+}> {
    // Validate series length
    if (rawQuestions.length === 0) {
       return {
