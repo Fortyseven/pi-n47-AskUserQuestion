@@ -143,7 +143,11 @@ interface SeriesResult {
    questions: SeriesQuestion[];
 }
 
-type AskUIResult = AskResponse;
+interface SeriesUIResult {
+   answers: AskResponse[];
+}
+
+type AskUIResult = AskResponse | SeriesUIResult;
 
 function normalizeOptions(options: AskOptionInput[]): QuestionOption[] {
    return options
@@ -1516,6 +1520,156 @@ interface SeriesCtx {
    };
 }
 
+// ── SeriesComponent ──────────────────────────────────────────────────────────
+
+class SeriesComponent extends Container {
+   private questions: SeriesQuestion[];
+   private numQuestions: number;
+   private theme: Theme;
+   private keybindings: KeybindingsManager;
+   private onDone: (result: AskUIResult | null) => void;
+
+   private currentIdx: number = 0;
+   private answers: (AskResponse | null)[] = [];
+   private selectedIndex: number = 0;
+
+   constructor(
+      questions: SeriesQuestion[],
+      numQuestions: number,
+      _tui: TUI,
+      theme: Theme,
+      keybindings: KeybindingsManager,
+      onDone: (result: AskUIResult | null) => void,
+   ) {
+      super();
+      this.questions = questions;
+      this.numQuestions = numQuestions;
+      this.theme = theme;
+      this.keybindings = keybindings;
+      this.onDone = onDone;
+      this.answers = new Array(numQuestions).fill(null);
+
+      this.invalidate();
+   }
+
+   handleInput(data: string): void {
+      // Escape — cancel entire series
+      if (this.keybindings.matches(data, "tui.select.cancel")) {
+         this.onDone(null);
+         return;
+      }
+
+      // Enter — confirm current selection
+      if (this.keybindings.matches(data, "tui.select.confirm")) {
+         this.handleConfirm();
+         return;
+      }
+
+      // Up / Ctrl+k — previous option
+      if (matchesSelectUp(data, this.keybindings)) {
+         const opts = normalizeOptions(this.questions[this.currentIdx].options || []);
+         this.selectedIndex = this.selectedIndex === 0 ? opts.length - 1 : this.selectedIndex - 1;
+         this.invalidate();
+         return;
+      }
+
+      // Down / Ctrl+j — next option
+      if (matchesSelectDown(data, this.keybindings)) {
+         const opts = normalizeOptions(this.questions[this.currentIdx].options || []);
+         this.selectedIndex = this.selectedIndex === opts.length - 1 ? 0 : this.selectedIndex + 1;
+         this.invalidate();
+         return;
+      }
+
+      // Left — previous question
+      if (data === Key.Left || matchesKey(data, "Left")) {
+         if (this.currentIdx > 0) {
+            this.currentIdx--;
+            this.selectedIndex = 0;
+            this.invalidate();
+         }
+         return;
+      }
+
+      // Right — next question
+      if (data === Key.Right || matchesKey(data, "Right")) {
+         if (this.currentIdx < this.numQuestions - 1) {
+            this.currentIdx++;
+            this.selectedIndex = 0;
+            this.invalidate();
+         }
+         return;
+      }
+   }
+
+   private handleConfirm(): void {
+      const q = this.questions[this.currentIdx];
+      const opts = normalizeOptions(q.options || []);
+
+      if (opts.length > 0) {
+         this.answers[this.currentIdx] = createSelectionResponse([opts[this.selectedIndex].title]);
+      } else {
+         this.answers[this.currentIdx] = createFreeformResponse("");
+      }
+
+      if (this.currentIdx < this.numQuestions - 1) {
+         this.currentIdx++;
+         this.selectedIndex = 0;
+         this.invalidate();
+      } else {
+         const finalAnswers = this.answers.map((a) => a || createFreeformResponse(""));
+         this.onDone({ answers: finalAnswers } as AskUIResult);
+      }
+   }
+
+   render(): void {
+      const theme = this.theme;
+      const q = this.questions[this.currentIdx];
+      const opts = normalizeOptions(q.options || []);
+      const progress = `${this.currentIdx + 1} / ${this.numQuestions}`;
+
+      const lines: string[] = [];
+
+      // Title with progress
+      lines.push(theme.fg("toolTitle", theme.bold(`AskUserQuestion ${progress}`)));
+
+      // Question
+      lines.push(theme.fg("text", theme.bold(q.question)));
+
+      // Context
+      if (q.context) {
+         lines.push("");
+         lines.push(theme.fg("dim", `Context: ${q.context}`));
+      }
+
+      // Options
+      if (opts.length > 0) {
+         for (let i = 0; i < opts.length; i++) {
+            const marker = i === this.selectedIndex ? theme.fg("success", "●") : theme.fg("dim", "○");
+            const desc = opts[i].description ? ` — ${opts[i].description}` : "";
+            const answered = this.answers[this.currentIdx] ? theme.fg("dim", " ✓") : "";
+            lines.push(`  ${marker} ${opts[i].title}${desc}${answered}`);
+         }
+      } else {
+         lines.push("");
+         lines.push(theme.fg("muted", "(freeform — press Enter to confirm)");
+      }
+
+      // Navigation hints
+      lines.push("");
+      const hints: string[] = [];
+      if (this.currentIdx > 0) hints.push("← prev");
+      if (this.currentIdx < this.numQuestions - 1) hints.push("next →");
+      hints.push("Enter = confirm");
+      hints.push("Esc = cancel");
+      lines.push(theme.fg("dim", hints.join("  |  ")));
+
+      // Rebuild
+      this.children = [];
+      this.addChild(new Text(lines.join("\n"), 0, 0));
+   }
+}
+
 async function executeSeries(
    rawQuestions: SeriesQuestion[],
    signal: AbortSignal | undefined,
@@ -1571,88 +1725,34 @@ async function executeSeries(
    }
 
    // ── TUI: series component ─────────────────────────────────────────────
-   const envMode = process.env.PI_ASK_USER_DISPLAY_MODE;
-   const displayMode: AskDisplayMode = (envMode === "overlay" || envMode === "inline") ? envMode : "overlay";
-   const shortcuts: ResolvedAskShortcuts = {
-      overlayToggle: resolveShortcut(undefined, process.env.PI_ASK_USER_OVERLAY_TOGGLE_KEY, DEFAULT_OVERLAY_TOGGLE_KEY),
-      commentToggle: resolveShortcut(undefined, process.env.PI_ASK_USER_COMMENT_TOGGLE_KEY, DEFAULT_COMMENT_TOGGLE_KEY),
-   };
-
-   // Shared state across renders
-   let currentIdx = 0;
-   const collectedAnswers: AskResponse[] = [];
-   let seriesCancelled = false;
-
-   const customFactory = (tui: TUI, theme: Theme, keybindings: KeybindingsManager, done: (result: AskUIResult | null) => void) => {
-      if (signal) {
-         signal.addEventListener("abort", () => { seriesCancelled = true; done(null); }, { once: true });
-      }
-
-      const renderQuestion = (idx: number) => {
-         const q = questions[idx];
-         const normCtx = q.context?.trim() || undefined;
-         const normOpts = normalizeOptions(q.options || []);
-         const progress = `${idx + 1} / ${numQuestions}`;
-
-         const comp = new AskComponent(
-            q.question, normCtx, normOpts,
-            q.allowMultiple || false, q.allowFreeform !== false, q.allowComment || false,
-            displayMode, tui, theme, keybindings, shortcuts,
-            (result) => {
-               if (result === null || seriesCancelled) {
-                  done(null);
-                  return;
-               }
-
-               collectedAnswers[idx] = result;
-               answers[idx] = result;
-
-               if (idx < numQuestions - 1) {
-                  // Navigate to next question — replace component
-                  currentIdx = idx + 1;
-                  renderQuestion(currentIdx);
-               } else {
-                  // All done
-                  done(result);
-               }
-            },
-            progress,
-         );
-
-         // Attach to the container (we create one here and reuse it)
-         if (!("_seriesContainer" in tui)) {
-            (tui as unknown as Record<string, Component>)._seriesContainer = new Container([], 0, 0);
-         }
-         const container = (tui as unknown as Record<string, Component>)._seriesContainer as Container;
-         container.children = [comp];
-         tui.render();
-      };
-
-      renderQuestion(0);
-
-      // Return a placeholder — the real UI is managed via _seriesContainer
-      return new Container([], 0, 0);
-   };
-
    try {
-      const result = await ctx.ui.custom<AskUIResult | null>(customFactory);
+      const result = await ctx.ui.custom<AskUIResult | null>(
+         (tui, theme, keybindings, done) => {
+            if (signal) {
+               signal.addEventListener("abort", () => done(null), { once: true });
+            }
+            return new SeriesComponent(
+               questions, numQuestions, tui, theme, keybindings, done,
+            );
+         },
+      );
 
       if (result === null) {
          return {
             content: [{ type: "text", text: "Series cancelled — all answers discarded." }],
-            details: { questions, answers, cancelled: true, currentQuestion: currentIdx },
+            details: { questions, answers: new Array(numQuestions).fill(null), cancelled: true },
          };
       }
 
       return {
          content: [{ type: "text", text: `Series complete: ${numQuestions} question(s) answered.` }],
-         details: { questions, answers, cancelled: false },
+         details: { questions, answers: result.answers, cancelled: false },
       };
    } catch (error) {
       const message = error instanceof Error ? `${error.message}\n${error.stack ?? ""}` : String(error);
       return {
          content: [{ type: "text", text: `Series failed: ${message}` }],
-         details: { questions, answers, cancelled: true, currentQuestion: currentIdx },
+         details: { questions, answers: new Array(numQuestions).fill(null), cancelled: true, currentQuestion: 0 },
       };
    }
 }
