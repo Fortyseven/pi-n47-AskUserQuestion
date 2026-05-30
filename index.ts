@@ -1522,7 +1522,7 @@ interface SeriesCtx {
 
 // ── SeriesComponent ──────────────────────────────────────────────────────────
 
-class SeriesComponent extends Text {
+class SeriesComponent extends Container {
    private questions: SeriesQuestion[];
    private numQuestions: number;
    private theme: Theme;
@@ -1533,6 +1533,14 @@ class SeriesComponent extends Text {
    private answers: (AskResponse | null)[] = [];
    private selectedIndex: number = 0;
 
+   private questionLine: string = "";
+   private optionsLines: string[] = [];
+   private helpLine: string = "";
+
+   // Freeform input mode
+   private freeformMode: boolean = false;
+   private freeformText: string = "";
+
    constructor(
       questions: SeriesQuestion[],
       numQuestions: number,
@@ -1541,16 +1549,59 @@ class SeriesComponent extends Text {
       keybindings: KeybindingsManager,
       onDone: (result: AskUIResult | null) => void,
    ) {
-      super("", 0, 0);
+      super();
       this.questions = questions;
       this.numQuestions = numQuestions;
       this.theme = theme;
       this.keybindings = keybindings;
       this.onDone = onDone;
       this.answers = new Array(numQuestions).fill(null);
+
+      this.updateContent();
    }
 
    handleInput(data: string): void {
+      // Freeform input mode — capture text
+      if (this.freeformMode) {
+         if (this.keybindings.matches(data, "tui.select.cancel")) {
+            // Exit freeform mode, return to selection
+            this.freeformMode = false;
+            this.freeformText = "";
+            this.updateContent();
+            return;
+         }
+         if (this.keybindings.matches(data, "tui.select.confirm")) {
+            // Confirm freeform input
+            this.answers[this.currentIdx] = createFreeformResponse(this.freeformText);
+            this.freeformMode = false;
+            if (this.currentIdx < this.numQuestions - 1) {
+               this.currentIdx++;
+               this.selectedIndex = 0;
+               this.updateContent();
+            } else {
+               const finalAnswers = this.answers.map((a) => a || createFreeformResponse(""));
+               this.onDone({ answers: finalAnswers } as AskUIResult);
+            }
+            return;
+         }
+         if (data === Key.Backspace || data === "\x7f") {
+            this.freeformText = this.freeformText.slice(0, -1);
+            this.updateContent();
+            return;
+         }
+         // Ignore control/navigation keys
+         if (data === Key.Tab || data === Key.Up || data === Key.Down || data === Key.Left || data === Key.Right) {
+            return;
+         }
+         // Accept printable characters
+         if (data.length === 1 && data >= " " && data <= "~") {
+            this.freeformText += data;
+            this.updateContent();
+            return;
+         }
+         return;
+      }
+
       if (this.keybindings.matches(data, "tui.select.cancel")) {
          this.onDone(null);
          return;
@@ -1563,15 +1614,17 @@ class SeriesComponent extends Text {
 
       if (matchesSelectUp(data, this.keybindings)) {
          const opts = normalizeOptions(this.questions[this.currentIdx].options || []);
-         this.selectedIndex = this.selectedIndex === 0 ? opts.length - 1 : this.selectedIndex - 1;
-         this.invalidate();
+         const totalOpts = opts.length + 1; // +1 freeform
+         this.selectedIndex = this.selectedIndex === 0 ? totalOpts - 1 : this.selectedIndex - 1;
+         this.updateContent();
          return;
       }
 
       if (matchesSelectDown(data, this.keybindings)) {
          const opts = normalizeOptions(this.questions[this.currentIdx].options || []);
-         this.selectedIndex = this.selectedIndex === opts.length - 1 ? 0 : this.selectedIndex + 1;
-         this.invalidate();
+         const totalOpts = opts.length + 1; // +1 freeform
+         this.selectedIndex = this.selectedIndex === totalOpts - 1 ? 0 : this.selectedIndex + 1;
+         this.updateContent();
          return;
       }
 
@@ -1579,7 +1632,7 @@ class SeriesComponent extends Text {
          if (this.currentIdx > 0) {
             this.currentIdx--;
             this.selectedIndex = 0;
-            this.invalidate();
+            this.updateContent();
          }
          return;
       }
@@ -1588,7 +1641,7 @@ class SeriesComponent extends Text {
          if (this.currentIdx < this.numQuestions - 1) {
             this.currentIdx++;
             this.selectedIndex = 0;
-            this.invalidate();
+            this.updateContent();
          }
          return;
       }
@@ -1597,60 +1650,109 @@ class SeriesComponent extends Text {
    private handleConfirm(): void {
       const q = this.questions[this.currentIdx];
       const opts = normalizeOptions(q.options || []);
+      const totalOpts = opts.length + 1; // +1 for freeform
 
-      if (opts.length > 0) {
-         this.answers[this.currentIdx] = createSelectionResponse([opts[this.selectedIndex].title]);
-      } else {
-         this.answers[this.currentIdx] = createFreeformResponse("");
+      // Last option is always freeform — enter text input mode
+      if (this.selectedIndex === totalOpts - 1) {
+         this.freeformMode = true;
+         this.freeformText = "";
+         this.updateContent();
+         return;
       }
+
+      this.answers[this.currentIdx] = createSelectionResponse([opts[this.selectedIndex].title]);
 
       if (this.currentIdx < this.numQuestions - 1) {
          this.currentIdx++;
          this.selectedIndex = 0;
-         this.invalidate();
+         this.updateContent();
       } else {
          const finalAnswers = this.answers.map((a) => a || createFreeformResponse(""));
          this.onDone({ answers: finalAnswers } as AskUIResult);
       }
    }
 
-   render(_width?: number): string[] {
+   private updateContent(): void {
       const theme = this.theme;
       const q = this.questions[this.currentIdx];
       const opts = normalizeOptions(q.options || []);
       const progress = `${this.currentIdx + 1} / ${this.numQuestions}`;
 
-      const lines: string[] = [];
-      lines.push(theme.fg("toolTitle", theme.bold(`AskUserQuestion ${progress}`)));
-      lines.push(theme.fg("text", theme.bold(q.question)));
+      // Build question line
+      this.questionLine = theme.fg("text", theme.bold(q.question));
 
-      if (q.context) {
-         lines.push("");
-         lines.push(theme.fg("dim", `Context: ${q.context}`));
-      }
-
-      if (opts.length > 0) {
-         for (let i = 0; i < opts.length; i++) {
-            const marker = i === this.selectedIndex ? theme.fg("success", "●") : theme.fg("dim", "○");
-            const desc = opts[i].description ? ` — ${opts[i].description}` : "";
-            const answered = this.answers[this.currentIdx] ? theme.fg("dim", " ✓") : "";
-            lines.push(`  ${marker} ${opts[i].title}${desc}${answered}`);
-         }
+      if (this.freeformMode) {
+         // Freeform input mode
+         this.optionsLines = [
+            theme.fg("muted", `> ${this.freeformText}`) + "█",
+         ];
+         this.helpLine = theme.fg("dim", `${progress}  |  Esc = back  |  Enter = confirm`);
       } else {
-         lines.push("");
-         lines.push(theme.fg("muted", "(freeform — press Enter to confirm)"));
+         // Build options lines (always include freeform at end)
+         this.optionsLines = [];
+         for (let i = 0; i < opts.length; i++) {
+            const marker = i === this.selectedIndex
+               ? theme.fg("success", "●")
+               : theme.fg("dim", "○");
+            const desc = opts[i].description ? ` — ${opts[i].description}` : "";
+            const answered = this.answers[this.currentIdx]
+               ? theme.fg("dim", " ✓")
+               : "";
+            this.optionsLines.push(`  ${marker} ${opts[i].title}${desc}${answered}`);
+         }
+         // Always add freeform option
+         const freeformIdx = opts.length;
+         const ffMarker = freeformIdx === this.selectedIndex
+            ? theme.fg("success", "●")
+            : theme.fg("dim", "○");
+         this.optionsLines.push(`  ${ffMarker} ${theme.fg("muted", "Free response")}`);
+
+         // Build help line
+         const hints: string[] = [];
+         if (this.currentIdx > 0) hints.push("← prev");
+         if (this.currentIdx < this.numQuestions - 1) hints.push("next →");
+         hints.push("Enter = confirm");
+         hints.push("Esc = cancel");
+         this.helpLine = theme.fg("dim", `${progress}  |  ${hints.join("  |  ")}`);
       }
 
-      lines.push("");
-      const hints: string[] = [];
-      if (this.currentIdx > 0) hints.push("← prev");
-      if (this.currentIdx < this.numQuestions - 1) hints.push("next →");
-      hints.push("Enter = confirm");
-      hints.push("Esc = cancel");
-      lines.push(theme.fg("dim", hints.join("  |  ")));
+      this.invalidate();
+   }
 
-      this.setText(lines.join("\n"));
-      return lines;
+   render(width?: number): string[] {
+      if (!width) return [];
+      const innerWidth = width - BOX_BORDER_OVERHEAD;
+      const theme = this.theme;
+      const borderColor = (s: string) => theme.fg("accent", s);
+
+      // Build content lines
+      const contentLines: string[] = [];
+      contentLines.push(this.questionLine);
+      contentLines.push("");
+      contentLines.push(...this.optionsLines);
+      contentLines.push("");
+      contentLines.push(this.helpLine);
+
+      // Assemble with borders
+      const result: string[] = [];
+
+      // Top border
+      result.push(
+         new BoxBorderTop(borderColor, "AskUserQuestion", (s: string) => theme.fg("dim", theme.bold(s))).render(width)[0],
+      );
+
+      // Inner content with side borders
+      for (const line of contentLines) {
+         const padded = truncateToWidth(line, innerWidth, "", true);
+         result.push(`${borderColor(BOX_BORDER_LEFT)}${padded}${borderColor(BOX_BORDER_RIGHT)}`);
+      }
+
+      // Bottom border
+      result.push(
+         new BoxBorderBottom(borderColor, `v${ASK_USER_VERSION}`, (s: string) => theme.fg("dim", s)).render(width)[0],
+      );
+
+      return result;
    }
 }
 
