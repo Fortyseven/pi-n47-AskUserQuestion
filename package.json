@@ -1,5 +1,5 @@
 {
-  "name": "pi-ask-user",
+  "name": "pi-n47-AskUserQuestion",
   "version": "0.11.1",
   "description": "Interactive ask_user tool for pi-coding-agent with searchable split-pane selection UI, multi-select, and freeform input",
   "type": "module",
@@ -13,7 +13,7 @@
     "interactive"
   ],
   "author": "forked from Enzo Lucchesi <enzo@edl.sh>",
-  "license": "MIT"
+  "license": "MIT",
   "pi": {
     "extensions": [
       "./index.ts"
