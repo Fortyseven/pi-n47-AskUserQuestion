@@ -1,6 +1,6 @@
 # pi-n47-AskUserQuestion
 
-> **Fork** of [pi-ask-user](https://github.com/edlsh/pi-ask-user) by [Enzo Lucchesi](https://github.com/edlsh). Maintained locally to avoid supply-chain risk.
+> **Fork** of [pi-ask-user](https://github.com/edlsh/pi-ask-user) by [Enzo Lucchesi](https://github.com/edlsh).
 
 A Pi package that adds an interactive `AskUserQuestion` tool for collecting user decisions during an agent run.
 
