@@ -87,7 +87,7 @@ type AskOptionInput = QuestionOption | string;
 type AskDisplayMode = "overlay" | "inline";
 
 interface AskParams {
-   question: string;
+   question?: string;
    context?: string;
    options?: AskOptionInput[];
    allowMultiple?: boolean;
@@ -1868,7 +1868,9 @@ export default function(pi: ExtensionAPI) {
          "Do not combine multiple numbered, multipart, or unrelated questions into one AskUserQuestion prompt.",
       ],
       parameters: Type.Object({
-         question: Type.String({ description: "The question to ask the user" }),
+         question: Type.Optional(
+            Type.String({ description: "The question to ask the user. Required unless 'questions' is provided." }),
+         ),
          context: Type.Optional(
             Type.String({
                description: "Relevant context to show before the question (summary of findings)",
@@ -2008,6 +2010,15 @@ export default function(pi: ExtensionAPI) {
                onUpdate,
                ctx,
             );
+         }
+
+         // neither series questions nor a question string was provided
+         if (typeof question !== "string" || question.trim() === "") {
+            return {
+               content: [{ type: "text", text: "AskUserQuestion requires either 'question' or 'questions' (array of up to 4 questions)." }],
+               isError: true,
+               details: { question: "", options: [], response: null, cancelled: true } as AskToolDetails,
+            };
          }
 
          if (!ctx.hasUI || !ctx.ui) {
