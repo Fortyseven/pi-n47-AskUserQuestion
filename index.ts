@@ -135,6 +135,22 @@ interface SeriesQuestion {
    allowSkip?: boolean;
 }
 
+type SeriesQuestionInput = SeriesQuestion & { multiSelect?: boolean; header?: string };
+
+// Map Claude Code question fields onto pi's: multiSelect -> allowMultiple, and
+// header is prepended to the question text because pi's UI has no header chip.
+function mapClaudeCodeFields(q: SeriesQuestionInput): SeriesQuestion {
+   const { multiSelect, header, ...rest } = q;
+   const mapped: SeriesQuestion = { ...rest };
+   if (mapped.allowMultiple === undefined && typeof multiSelect === "boolean") {
+      mapped.allowMultiple = multiSelect;
+   }
+   if (typeof header === "string" && header.trim() !== "" && typeof mapped.question === "string") {
+      mapped.question = `${header.trim()}: ${mapped.question}`;
+   }
+   return mapped;
+}
+
 interface SeriesAnswer {
    question: string;
    context?: string;
@@ -1978,6 +1994,12 @@ export default function(pi: ExtensionAPI) {
                   allowSkip: Type.Optional(
                      Type.Boolean({ description: "Allow skipping this question. Default: false" }),
                   ),
+                  multiSelect: Type.Optional(
+                     Type.Boolean({ description: "Claude Code alias for allowMultiple" }),
+                  ),
+                  header: Type.Optional(
+                     Type.String({ description: "Short label prepended to the question (Claude Code style)" }),
+                  ),
                }),
                {
                   description: "Array of questions to ask sequentially (max 4). When provided, asks questions one at a time with navigation.",
@@ -2031,7 +2053,7 @@ export default function(pi: ExtensionAPI) {
          const rawQuestions = (params as any).questions;
          if (Array.isArray(rawQuestions) && rawQuestions.length > 0) {
             return await executeSeries(
-               rawQuestions,
+               rawQuestions.map(mapClaudeCodeFields),
                signal,
                onUpdate,
                ctx,
