@@ -202,6 +202,20 @@ function formatOptionsForMessage(options: QuestionOption[]): string {
       .join("\n");
 }
 
+// Human-readable summary of every Q/A pair so the model sees the answers, not just "answered"
+function formatSeriesSummary(questions: SeriesQuestion[], answers: (AskResponse | null)[]): string {
+   const lines = questions.map((q, i) => {
+      const a = answers[i];
+      const answer = !a
+         ? "(no answer)"
+         : a.kind === "selection"
+            ? `${a.selections.join(", ")}${a.comment ? ` (comment: ${a.comment})` : ""}`
+            : a.text;
+      return `Q${i + 1}: ${q.question}\nA${i + 1}: ${answer}`;
+   });
+   return `Series complete: ${questions.length} question(s) answered.\n\n${lines.join("\n\n")}`;
+}
+
 function normalizeOptionalComment(text: string | null | undefined): string | undefined {
    const trimmed = text?.trim();
    return trimmed ? trimmed : undefined;
@@ -1564,7 +1578,6 @@ class SeriesComponent extends Container {
    private selectedIndex: number = 0;
    private checked: Set<number> = new Set();
 
-   private questionLine: string = "";
    private optionsLines: string[] = [];
    private helpLine: string = "";
 
@@ -1731,9 +1744,6 @@ class SeriesComponent extends Container {
       const opts = normalizeOptions(q.options || []);
       const progress = `${this.currentIdx + 1} / ${this.numQuestions}`;
 
-      // Build question line
-      this.questionLine = theme.fg("text", theme.bold(q.question));
-
       if (this.freeformMode) {
          // Freeform input mode
          this.optionsLines = [
@@ -1787,9 +1797,13 @@ class SeriesComponent extends Container {
       const theme = this.theme;
       const borderColor = (s: string) => theme.fg("accent", s);
 
-      // Build content lines
+      // Build content lines (question wraps to fit the box)
+      const q = this.questions[this.currentIdx];
+      const questionLines = wrapTextWithAnsi(q.question, Math.max(10, innerWidth)).map((line) =>
+         theme.fg("text", theme.bold(line)),
+      );
       const contentLines: string[] = [];
-      contentLines.push(this.questionLine);
+      contentLines.push(...questionLines);
       contentLines.push("");
       contentLines.push(...this.optionsLines);
       contentLines.push("");
@@ -1867,7 +1881,7 @@ async function executeSeries(
       }
 
       return {
-         content: [{ type: "text", text: `Series complete: ${numQuestions} question(s) answered.` }],
+         content: [{ type: "text", text: formatSeriesSummary(questions, answers) }],
          details: { questions, answers, cancelled: false },
       };
    }
@@ -1903,7 +1917,7 @@ async function executeSeries(
       }
 
       return {
-         content: [{ type: "text", text: `Series complete: ${numQuestions} question(s) answered.` }],
+         content: [{ type: "text", text: formatSeriesSummary(questions, result.answers) }],
          details: { questions, answers: result.answers, cancelled: false },
       };
    } catch (error) {
