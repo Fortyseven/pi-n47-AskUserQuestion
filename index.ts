@@ -1562,6 +1562,7 @@ class SeriesComponent extends Container {
    private currentIdx: number = 0;
    private answers: (AskResponse | null)[] = [];
    private selectedIndex: number = 0;
+   private checked: Set<number> = new Set();
 
    private questionLine: string = "";
    private optionsLines: string[] = [];
@@ -1632,6 +1633,18 @@ class SeriesComponent extends Container {
          return;
       }
 
+      const curQ = this.questions[this.currentIdx];
+      const curOpts = normalizeOptions(curQ.options || []);
+      if (curQ.allowMultiple && this.selectedIndex < curOpts.length && data === " ") {
+         if (this.checked.has(this.selectedIndex)) {
+            this.checked.delete(this.selectedIndex);
+         } else {
+            this.checked.add(this.selectedIndex);
+         }
+         this.updateContent();
+         return;
+      }
+
       if (this.keybindings.matches(data, "tui.select.cancel")) {
          this.onDone(null);
          return;
@@ -1662,6 +1675,7 @@ class SeriesComponent extends Container {
          if (this.currentIdx > 0) {
             this.currentIdx--;
             this.selectedIndex = 0;
+            this.checked.clear();
             this.updateContent();
          }
          return;
@@ -1671,6 +1685,7 @@ class SeriesComponent extends Container {
          if (this.currentIdx < this.numQuestions - 1) {
             this.currentIdx++;
             this.selectedIndex = 0;
+            this.checked.clear();
             this.updateContent();
          }
          return;
@@ -1690,8 +1705,16 @@ class SeriesComponent extends Container {
          return;
       }
 
-      this.answers[this.currentIdx] = createSelectionResponse([opts[this.selectedIndex].title]);
+      if (q.allowMultiple && this.checked.size > 0) {
+         const titles = Array.from(this.checked)
+            .sort((a, b) => a - b)
+            .map((i) => opts[i].title);
+         this.answers[this.currentIdx] = createSelectionResponse(titles);
+      } else {
+         this.answers[this.currentIdx] = createSelectionResponse([opts[this.selectedIndex].title]);
+      }
 
+      this.checked.clear();
       if (this.currentIdx < this.numQuestions - 1) {
          this.currentIdx++;
          this.selectedIndex = 0;
@@ -1719,26 +1742,35 @@ class SeriesComponent extends Container {
          this.helpLine = theme.fg("dim", `${progress}  |  Esc = back  |  Enter = confirm`);
       } else {
          // Build options lines (always include freeform at end)
+         const multi = !!q.allowMultiple;
          this.optionsLines = [];
          for (let i = 0; i < opts.length; i++) {
-            const marker = i === this.selectedIndex
-               ? theme.fg("success", "●")
-               : theme.fg("dim", "○");
+            const isCurrent = i === this.selectedIndex;
+            const marker = multi
+               ? this.checked.has(i)
+                  ? theme.fg("success", "[✓]")
+                  : theme.fg("dim", "[ ]")
+               : isCurrent
+                  ? theme.fg("success", "●")
+                  : theme.fg("dim", "○");
+            const cursor = multi ? (isCurrent ? theme.fg("accent", "→") : " ") : "  ";
             const desc = opts[i].description ? ` — ${opts[i].description}` : "";
             const answered = this.answers[this.currentIdx]
                ? theme.fg("dim", " ✓")
                : "";
-            this.optionsLines.push(`  ${marker} ${opts[i].title}${desc}${answered}`);
+            this.optionsLines.push(`${cursor} ${marker} ${opts[i].title}${desc}${answered}`);
          }
          // Always add freeform option
          const freeformIdx = opts.length;
          const ffMarker = freeformIdx === this.selectedIndex
             ? theme.fg("success", "●")
             : theme.fg("dim", "○");
-         this.optionsLines.push(`  ${ffMarker} ${theme.fg("muted", "Free response")}`);
+         const ffCursor = multi ? (this.selectedIndex === freeformIdx ? theme.fg("accent", "→") : " ") : "  ";
+         this.optionsLines.push(`${ffCursor} ${ffMarker} ${theme.fg("muted", "Free response")}`);
 
          // Build help line
          const hints: string[] = [];
+         if (multi) hints.push("Space = toggle");
          if (this.currentIdx > 0) hints.push("← prev");
          if (this.currentIdx < this.numQuestions - 1) hints.push("next →");
          hints.push("Enter = confirm");
