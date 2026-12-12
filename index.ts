@@ -82,7 +82,12 @@ function safeMarkdownTheme(): MarkdownTheme | undefined {
    }
 }
 
-type AskOptionInput = QuestionOption | string;
+interface LabelOption {
+   label: string;
+   description?: string;
+}
+
+type AskOptionInput = QuestionOption | LabelOption | string;
 
 type AskDisplayMode = "overlay" | "inline";
 
@@ -155,8 +160,17 @@ function normalizeOptions(options: AskOptionInput[]): QuestionOption[] {
          if (typeof option === "string") {
             return { title: option };
          }
-         if (option && typeof option === "object" && typeof option.title === "string") {
-            return { title: option.title, description: option.description };
+         if (option && typeof option === "object") {
+            // accept `label` as an alias for `title` (Claude Code-style callers)
+            const title =
+               "title" in option && typeof option.title === "string"
+                  ? option.title
+                  : "label" in option && typeof option.label === "string"
+                     ? option.label
+                     : undefined;
+            if (typeof title === "string") {
+               return { title, description: option.description };
+            }
          }
          return null;
       })
@@ -1886,6 +1900,12 @@ export default function(pi: ExtensionAPI) {
                         Type.String({ description: "Longer description explaining this option" }),
                      ),
                   }),
+                  Type.Object({
+                     label: Type.String({ description: "Alias for title, accepted for compatibility" }),
+                     description: Type.Optional(
+                        Type.String({ description: "Longer description explaining this option" }),
+                     ),
+                  }),
                ]),
                { description: "List of options for the user to choose from" },
             ),
@@ -1932,6 +1952,12 @@ export default function(pi: ExtensionAPI) {
                            Type.String({ description: "Short title for this option" }),
                            Type.Object({
                               title: Type.String({ description: "Short title for this option" }),
+                              description: Type.Optional(
+                                 Type.String({ description: "Longer description explaining this option" }),
+                              ),
+                           }),
+                           Type.Object({
+                              label: Type.String({ description: "Alias for title, accepted for compatibility" }),
                               description: Type.Optional(
                                  Type.String({ description: "Longer description explaining this option" }),
                               ),
