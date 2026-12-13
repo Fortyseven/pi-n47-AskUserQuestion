@@ -9,6 +9,7 @@ A Pi package that adds an interactive `AskUserQuestion` tool for collecting user
 - Searchable single-select option lists with wrapped titles and descriptions
 - Responsive split-pane details preview on wide terminals with single-column fallback on narrow terminals
 - Multi-select option lists
+- Series mode: ask up to 4 questions sequentially in a single call via `questions`, with per-question navigation and Claude Code field aliases (`multiSelect`, `header`, `prompt`, `label`)
 - Optional freeform responses
 - User-toggleable extra context on structured selections
 - Context display support
@@ -22,9 +23,9 @@ A Pi package that adds an interactive `AskUserQuestion` tool for collecting user
 - Graceful fallback when interactive UI is unavailable
 - Bundled `ask-user` skill for mandatory decision-gating in high-stakes or ambiguous tasks
 
-## Bundled skill: `ask-user`
+## Bundled skill: `AskUserQuestion`
 
-This package now ships a skill at `skills/ask-user/SKILL.md` that nudges/mandates the agent to use `ask_user` when:
+This package ships a skill at `skills/AskUserQuestion/SKILL.md` that nudges/mandates the agent to use the `AskUserQuestion` tool when:
 
 - architectural trade-offs are high impact
 - requirements are ambiguous or conflicting
@@ -33,11 +34,11 @@ This package now ships a skill at `skills/ask-user/SKILL.md` that nudges/mandate
 The skill follows a "decision handshake" flow:
 
 1. Gather evidence and summarize context
-2. Ask one focused question via `ask_user`
+2. Ask one focused question via `AskUserQuestion`
 3. Wait for explicit user choice
 4. Confirm the decision, then proceed
 
-See: `skills/ask-user/references/ask-user-skill-extension-spec.md`.
+See: `skills/AskUserQuestion/references/ask-user-skill-extension-spec.md`.
 
 ## Tool name
 
@@ -49,7 +50,7 @@ The registered tool name is:
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `question` | `string` | *required* | The question to ask the user |
+| `question` | `string?` | *required unless `questions` provided* | The question to ask the user |
 | `context` | `string?` | — | Relevant context summary shown before the question |
 | `options` | `(string \| {title, description?})[]?` | `[]` | Multiple-choice options |
 | `allowMultiple` | `boolean?` | `false` | Enable multi-select mode |
@@ -59,8 +60,9 @@ The registered tool name is:
 | `overlayToggleKey` | `string?` | env var or `"alt+o"` | Shortcut for hiding/showing the overlay popup (overlay mode only). Pi-TUI key spec, e.g. `"alt+o"`, `"ctrl+shift+h"`. Pass `"off"` to disable. |
 | `commentToggleKey` | `string?` | env var or `"ctrl+g"` | Shortcut for toggling the optional comment/extra-context row when `allowComment: true`. Pass `"off"` to disable. |
 | `timeout` | `number?` | — | Auto-dismiss after N ms and return `null` if the prompt times out |
+| `questions` | `SeriesQuestion[]?` | — | Array of 1–4 questions to ask sequentially. When provided, `question` is ignored. Accepts Claude Code aliases: `prompt` (for `question`), `multiSelect` (for `allowMultiple`), `header` (prepended to the question), and `label` (for an option's `title`) |
 
-## Example usage shape
+## Example usage shape (single question)
 
 ```json
 {
@@ -78,6 +80,21 @@ The registered tool name is:
 ```
 
 `displayMode: "inline"` uses the same interaction logic but skips overlay mode when calling `ctx.ui.custom(...)`. RPC/headless fallback behavior is unchanged.
+
+## Series mode example
+
+Pass a `questions` array (max 4) to ask several questions one at a time in a single tool call, navigating between them with `←` / `→`:
+
+```json
+{
+  "questions": [
+    { "question": "Which option should we use?", "options": ["staging", "production"], "allowMultiple": false },
+    { "question": "Any deploy constraints?", "header": "Deploy", "multiSelect": true, "options": ["maintenance window", "read-only"] }
+  ]
+}
+```
+
+The result content contains a human-readable summary of every Q/A pair; cancellation discards all answers.
 
 ## Personal preferences via environment variables
 
@@ -125,7 +142,7 @@ If you prefer never to see the overlay, set `displayMode: "inline"` per call or 
 
 ## Result details
 
-All tool results include a structured `details` object for rendering and session state reconstruction:
+Single-question results include a structured `details` object for rendering and session state reconstruction:
 
 ```typescript
 type AskResponse =
@@ -141,6 +158,17 @@ interface AskToolDetails {
 }
 ```
 
+Series-mode results use a different shape:
+
+```typescript
+interface SeriesToolDetails {
+  questions: SeriesQuestion[];
+  answers: (AskResponse | null)[];
+  cancelled: boolean;
+  currentQuestion?: number; // present when cancelled or errored
+}
+```
+
 ## Changelog
 
-See [CHANGELOG.md](./CHANGELOG.md).
+See [CHANGES.md](./CHANGES.md).
