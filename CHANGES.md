@@ -16,6 +16,9 @@ All notable changes made in this fork since forking `pi-ask-user` v0.11.1
   Claude Code's AskUserQuestion work without modification.
 - **Multi-select in series mode** (`003a804`, 2026-12-12): Space toggles
   individual options, Enter commits all checked options at once.
+- **`allowSkip` wired up** (`c27e47e`, 2026-12-13): series questions with
+  `allowSkip: true` now show a "Skip this question" row; Enter on it leaves
+  the answer null (rendered as `(no answer)` in the summary) and advances.
 
 ### Fixed
 - **Long question wrapping** (`1e965fb`, 2026-12-12): long questions now wrap
