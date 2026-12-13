@@ -135,13 +135,22 @@ interface SeriesQuestion {
    allowSkip?: boolean;
 }
 
-type SeriesQuestionInput = SeriesQuestion & { multiSelect?: boolean; header?: string };
+type SeriesQuestionInput = SeriesQuestion & { multiSelect?: boolean; header?: string; prompt?: string };
 
 // Map Claude Code question fields onto pi's: multiSelect -> allowMultiple, and
 // header is prepended to the question text because pi's UI has no header chip.
+//
+// `prompt` is accepted as an alias for `question`: models have been observed to
+// send `{ id, prompt }` instead of `{ question }`, and since extra keys (like
+// `id`) are ignored, tolerating the rename is friendlier than hard-failing the
+// whole tool call on a field-name drift. Schema validation happens before
+// execute, so the alias must also be declared in the tool schema.
 function mapClaudeCodeFields(q: SeriesQuestionInput): SeriesQuestion {
-   const { multiSelect, header, ...rest } = q;
+   const { multiSelect, header, prompt, ...rest } = q;
    const mapped: SeriesQuestion = { ...rest };
+   if (typeof mapped.question !== "string" && typeof prompt === "string") {
+      mapped.question = prompt;
+   }
    if (mapped.allowMultiple === undefined && typeof multiSelect === "boolean") {
       mapped.allowMultiple = multiSelect;
    }
@@ -2004,7 +2013,16 @@ export default function(pi: ExtensionAPI) {
          questions: Type.Optional(
             Type.Array(
                Type.Object({
-                  question: Type.String({ description: "The question to ask the user" }),
+                  question: Type.Optional(
+                     Type.String({ description: "The question to ask the user" }),
+                  ),
+                  // Alias for `question`, accepted for compatibility. `question` is
+                  // optional in the schema only because TypeBox can't express
+                  // "question OR prompt"; missing questions are caught at runtime
+                  // in mapClaudeCodeFields/executeSeries with a clear error.
+                  prompt: Type.Optional(
+                     Type.String({ description: "Alias for question, accepted for compatibility" }),
+                  ),
                   context: Type.Optional(
                      Type.String({ description: "Relevant context for this question" }),
                   ),
@@ -2098,12 +2116,28 @@ export default function(pi: ExtensionAPI) {
          // ── Series mode ──────────────────────────────────────────────────────────
          const rawQuestions = (params as any).questions;
          if (Array.isArray(rawQuestions) && rawQuestions.length > 0) {
-            return await executeSeries(
-               rawQuestions.map(mapClaudeCodeFields),
-               signal,
-               onUpdate,
-               ctx,
+            const mappedQuestions = rawQuestions.map(mapClaudeCodeFields);
+            // `question` is schema-optional (to allow the `prompt` alias), so
+            // verify here that every question has usable text after alias mapping.
+            const invalidIdx = mappedQuestions.findIndex(
+               (q) => typeof q.question !== "string" || q.question.trim() === "",
             );
+            if (invalidIdx !== -1) {
+               return {
+                  content: [{
+                     type: "text",
+                     text: `AskUserQuestion: questions.${invalidIdx}.question is missing or empty (the 'prompt' alias is also accepted).`,
+                  }],
+                  isError: true,
+                  details: {
+                     questions: mappedQuestions,
+                     answers: mappedQuestions.map(() => null),
+                     cancelled: true,
+                     currentQuestion: invalidIdx,
+                  },
+               };
+            }
+            return await executeSeries(mappedQuestions, signal, onUpdate, ctx);
          }
 
          // neither series questions nor a question string was provided
