@@ -89,10 +89,12 @@ Pass a `questions` array (max 4) to ask several questions one at a time in a sin
 {
   "questions": [
     { "question": "Which option should we use?", "options": ["staging", "production"], "allowMultiple": false },
-    { "question": "Any deploy constraints?", "header": "Deploy", "multiSelect": true, "options": ["maintenance window", "read-only"] }
+    { "question": "Any deploy constraints?", "header": "Deploy", "multiSelect": true, "allowSkip": true, "options": ["maintenance window", "read-only"] }
   ]
 }
 ```
+
+Questions accept `allowSkip: true`, which adds a "Skip this question" row to the series UI — pressing Enter on it leaves that question unanswered (shown as `(no answer)` in the summary) and advances instead of forcing a choice.
 
 The result content contains a human-readable summary of every Q/A pair; cancellation discards all answers.
 

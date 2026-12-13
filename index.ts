@@ -1627,14 +1627,7 @@ class SeriesComponent extends Container {
             // Confirm freeform input
             this.answers[this.currentIdx] = createFreeformResponse(this.freeformText);
             this.freeformMode = false;
-            if (this.currentIdx < this.numQuestions - 1) {
-               this.currentIdx++;
-               this.selectedIndex = 0;
-               this.updateContent();
-            } else {
-               const finalAnswers = this.answers.map((a) => a || createFreeformResponse(""));
-               this.onDone({ answers: finalAnswers } as AskUIResult);
-            }
+            this.advance();
             return;
          }
          if (data === Key.Backspace || data === "\x7f") {
@@ -1678,16 +1671,14 @@ class SeriesComponent extends Container {
       }
 
       if (matchesSelectUp(data, this.keybindings)) {
-         const opts = normalizeOptions(this.questions[this.currentIdx].options || []);
-         const totalOpts = opts.length + 1; // +1 freeform
+         const totalOpts = this.selectItemCount(this.currentIdx);
          this.selectedIndex = this.selectedIndex === 0 ? totalOpts - 1 : this.selectedIndex - 1;
          this.updateContent();
          return;
       }
 
       if (matchesSelectDown(data, this.keybindings)) {
-         const opts = normalizeOptions(this.questions[this.currentIdx].options || []);
-         const totalOpts = opts.length + 1; // +1 freeform
+         const totalOpts = this.selectItemCount(this.currentIdx);
          this.selectedIndex = this.selectedIndex === totalOpts - 1 ? 0 : this.selectedIndex + 1;
          this.updateContent();
          return;
@@ -1714,13 +1705,38 @@ class SeriesComponent extends Container {
       }
    }
 
+   /** Number of selectable rows for a question: options + freeform row (+ skip row when allowSkip). */
+   private selectItemCount(idx: number): number {
+      const q = this.questions[idx];
+      const opts = normalizeOptions(q.options || []);
+      return opts.length + 1 + (q.allowSkip ? 1 : 0);
+   }
+
+   /** Record the current answer, then move to the next question or finish the series. */
+   private advance(): void {
+      this.checked.clear();
+      if (this.currentIdx < this.numQuestions - 1) {
+         this.currentIdx++;
+         this.selectedIndex = 0;
+         this.updateContent();
+      } else {
+         const finalAnswers = this.answers.map((a) => a || createFreeformResponse(""));
+         this.onDone({ answers: finalAnswers } as AskUIResult);
+      }
+   }
+
    private handleConfirm(): void {
       const q = this.questions[this.currentIdx];
       const opts = normalizeOptions(q.options || []);
-      const totalOpts = opts.length + 1; // +1 for freeform
 
-      // Last option is always freeform — enter text input mode
-      if (this.selectedIndex === totalOpts - 1) {
+      // Skip row (only present when allowSkip) — leave the answer null and move on.
+      if (q.allowSkip && this.selectedIndex === opts.length + 1) {
+         this.advance();
+         return;
+      }
+
+      // Freeform row — enter text input mode
+      if (this.selectedIndex === opts.length) {
          this.freeformMode = true;
          this.freeformText = "";
          this.updateContent();
@@ -1736,15 +1752,7 @@ class SeriesComponent extends Container {
          this.answers[this.currentIdx] = createSelectionResponse([opts[this.selectedIndex].title]);
       }
 
-      this.checked.clear();
-      if (this.currentIdx < this.numQuestions - 1) {
-         this.currentIdx++;
-         this.selectedIndex = 0;
-         this.updateContent();
-      } else {
-         const finalAnswers = this.answers.map((a) => a || createFreeformResponse(""));
-         this.onDone({ answers: finalAnswers } as AskUIResult);
-      }
+      this.advance();
    }
 
    private updateContent(): void {
@@ -1786,6 +1794,16 @@ class SeriesComponent extends Container {
             : theme.fg("dim", "○");
          const ffCursor = multi ? (this.selectedIndex === freeformIdx ? theme.fg("accent", "→") : " ") : "  ";
          this.optionsLines.push(`${ffCursor} ${ffMarker} ${theme.fg("muted", "Free response")}`);
+
+         // Skip row (only when allowSkip) — Enter on it leaves the answer null
+         if (q.allowSkip) {
+            const skipIdx = opts.length + 1;
+            const skipMarker = this.selectedIndex === skipIdx
+               ? theme.fg("success", "●")
+               : theme.fg("dim", "○");
+            const skipCursor = multi ? (this.selectedIndex === skipIdx ? theme.fg("accent", "→") : " ") : "  ";
+            this.optionsLines.push(`${skipCursor} ${skipMarker} ${theme.fg("muted", "Skip this question")}`);
+         }
 
          // Build help line
          const hints: string[] = [];
