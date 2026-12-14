@@ -1859,6 +1859,50 @@ class SeriesComponent extends Container {
    }
 }
 
+/**
+ * Ask every question through the non-modal dialog protocol (select/input).
+ * Used when there is no TUI, or when ctx.ui.custom is a no-op stub that
+ * resolves with undefined (RPC mode).
+ */
+async function runHeadlessSeries(
+   questions: SeriesQuestion[],
+   ctx: SeriesCtx,
+): Promise<{
+   content: { type: string; text: string }[];
+   details: { questions: SeriesQuestion[]; answers: (AskResponse | null)[]; cancelled: boolean; currentQuestion?: number };
+}> {
+   const answers: (AskResponse | null)[] = new Array(questions.length).fill(null);
+
+   for (let i = 0; i < questions.length; i++) {
+      const q = questions[i];
+      const normCtx = q.context?.trim() || undefined;
+      const normOpts = normalizeOptions(q.options || []);
+
+      if (normOpts.length === 0) {
+         const prompt = normCtx ? `${q.question}\n\nContext:\n${normCtx}` : q.question;
+         const answer = await ctx.ui!.input(prompt, "Type your answer...");
+         answers[i] = createFreeformResponse(answer);
+      } else {
+         answers[i] = await askViaDialogs(
+            ctx.ui!, q.question, normCtx, normOpts,
+            q.allowMultiple || false, q.allowFreeform !== false, q.allowComment || false, undefined,
+         );
+      }
+
+      if (answers[i] === null) {
+         return {
+            content: [{ type: "text", text: "Series cancelled — all answers discarded." }],
+            details: { questions, answers, cancelled: true, currentQuestion: i },
+         };
+      }
+   }
+
+   return {
+      content: [{ type: "text", text: formatSeriesSummary(questions, answers) }],
+      details: { questions, answers, cancelled: false },
+   };
+}
+
 async function executeSeries(
    rawQuestions: SeriesQuestion[],
    signal: AbortSignal | undefined,
@@ -1878,39 +1922,10 @@ async function executeSeries(
 
    const questions: SeriesQuestion[] = rawQuestions.slice(0, 4);
    const numQuestions = questions.length;
-   const answers: (AskResponse | null)[] = new Array(numQuestions).fill(null);
-   let currentIndex = 0;
 
    // ── Headless / RPC fallback ────────────────────────────────────────────
    if (!ctx.hasUI || !ctx.ui) {
-      for (let i = 0; i < numQuestions; i++) {
-         const q = questions[i];
-         const normCtx = q.context?.trim() || undefined;
-         const normOpts = normalizeOptions(q.options || []);
-
-         if (normOpts.length === 0) {
-            const prompt = normCtx ? `${q.question}\n\nContext:\n${normCtx}` : q.question;
-            const answer = await ctx.ui!.input(prompt, "Type your answer...");
-            answers[i] = createFreeformResponse(answer);
-         } else {
-            answers[i] = await askViaDialogs(
-               ctx.ui!, q.question, normCtx, normOpts,
-               q.allowMultiple || false, q.allowFreeform !== false, q.allowComment || false, undefined,
-            );
-         }
-
-         if (answers[i] === null) {
-            return {
-               content: [{ type: "text", text: "Series cancelled — all answers discarded." }],
-               details: { questions, answers, cancelled: true, currentQuestion: i },
-            };
-         }
-      }
-
-      return {
-         content: [{ type: "text", text: formatSeriesSummary(questions, answers) }],
-         details: { questions, answers, cancelled: false },
-      };
+      return await runHeadlessSeries(questions, ctx);
    }
 
    // ── TUI: series component ─────────────────────────────────────────────
@@ -1935,6 +1950,12 @@ async function executeSeries(
             },
          },
       );
+
+      if (result === undefined) {
+         // RPC mode: ui.custom is a no-op stub that resolves with undefined.
+         // Degrade to the dialog protocol, same as the single-question path.
+         return await runHeadlessSeries(questions, ctx);
+      }
 
       if (result === null) {
          return {
