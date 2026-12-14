@@ -21,7 +21,7 @@ All notable changes made in this fork since forking `pi-ask-user` v0.11.1
   the answer null (rendered as `(no answer)` in the summary) and advances.
 
 ### Fixed
-- **Series crash in RPC mode** (unreleased): `executeSeries` assumed
+- **Series crash in RPC mode** (`5bf96bf`): `executeSeries` assumed
   `ctx.ui.custom` resolves with `null` or a result object, but in RPC mode
   it is a no-op stub that resolves with `undefined`, crashing on
   `result.answers`. The single-question path already degraded to the
